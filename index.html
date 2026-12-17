@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reconstructor Audacity (.aup / .au)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <script>
+    tailwind.config = { darkMode: 'class' };
+    (function () {
+      try {
+        var saved = localStorage.getItem('audacity_rec_theme');
+        var isLight = saved ? saved === 'light' : window.matchMedia('(prefers-color-scheme: light)').matches;
+        document.documentElement.classList.add(isLight ? 'light' : 'dark');
+      } catch (_) {
+        document.documentElement.classList.add('dark');
+      }
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --fg: #f1f5f9;
+      --card: #111827;
+      --border: rgba(148, 163, 184, 0.22);
+      --muted: #94a3b8;
+      --primary: #38bdf8;
+      --primary-fg: #082f49;
+    }
+    html.light {
+      --bg: #f8fafc;
+      --fg: #0f172a;
+      --card: #ffffff;
+      --border: rgba(15, 23, 42, 0.14);
+      --muted: #475569;
+      --primary: #0284c7;
+      --primary-fg: #ffffff;
+    }
+    .drop-active {
+      border-color: var(--primary) !important;
+      background-color: rgba(56, 189, 248, 0.08);
+    }
+  </style>
+</head>
+<body class="bg-[var(--bg)] text-[var(--fg)] antialiased min-h-screen">
+  <div class="max-w-4xl mx-auto px-3 sm:px-6 py-4 space-y-4">
+
+    <!-- Header -->
+    <header class="flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <h1 class="text-base sm:text-lg font-bold tracking-tight truncate">Reconstructor Audacity</h1>
+        <p class="text-xs text-[var(--muted)] truncate">Reconstruye canales desde <code class="font-mono">.aup</code> + <code class="font-mono">.au</code> o tramos <code class="font-mono">.au</code> sueltos (100% local en tu navegador)</p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btn-reset" type="button" class="hidden px-2.5 h-8 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] transition">
+          Limpiar
+        </button>
+        <button id="btn-theme" type="button" class="w-8 h-8 rounded-lg text-xs border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] transition flex items-center justify-center" title="Cambiar tema" aria-label="Cambiar tema">
+          <span id="theme-icon">☀️</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Dropzone -->
+    <section id="dropzone" class="bg-[var(--card)] border-2 border-dashed border-[var(--border)] rounded-2xl p-5 sm:p-7 text-center space-y-3 transition">
+      <div class="space-y-1">
+        <div class="text-sm font-semibold">Arrastrá la carpeta del proyecto Audacity, el archivo <code class="font-mono">.aup</code> o tramos <code class="font-mono">.au</code></div>
+        <p class="text-xs text-[var(--muted)]">Soporta carpeta completa (<code class="font-mono">proyecto.aup</code> + <code class="font-mono">proyecto_data/</code>) o archivos <code class="font-mono">.au</code> individuales.</p>
+      </div>
+      <div class="flex flex-wrap items-center justify-center gap-2">
+        <label class="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--primary)] text-[var(--primary-fg)] hover:opacity-90 transition">
+          <span>📁 Seleccionar carpeta</span>
+          <input id="input-folder" type="file" webkitdirectory directory multiple class="hidden" />
+        </label>
+        <label class="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--primary)] transition">
+          <span>📄 Seleccionar archivos (.aup / .au)</span>
+          <input id="input-files" type="file" accept=".aup,.au,.xml" multiple class="hidden" />
+        </label>
+      </div>
+    </section>
+
+    <!-- Status / Controls -->
+    <section id="workspace" class="hidden space-y-3">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div id="project-summary" class="text-xs space-y-0.5"></div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="wav-format" class="px-2.5 py-1.5 rounded-lg text-xs border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] focus:outline-none focus:border-[var(--primary)]">
+            <option value="16">WAV 16-bit PCM</option>
+            <option value="32f">WAV 32-bit Float</option>
+          </select>
+          <button id="btn-download-zip" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-fg)] hover:opacity-90 transition">
+            ⬇ Descargar todo (.zip)
+          </button>
+        </div>
+      </div>
+
+      <!-- Orphan .au ordering controls (only when no .aup is present) -->
+      <div id="orphan-controls" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xs font-semibold">Modo tramos <code class="font-mono">.au</code> sin proyecto <code class="font-mono">.aup</code></div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <select id="orphan-sort" class="px-2.5 py-1 rounded-lg text-xs border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)]">
+              <option value="mtime">Orden: Fecha de modificación</option>
+              <option value="name">Orden: Nombre de archivo</option>
+              <option value="continuity">Orden: Continuidad de onda (experimental)</option>
+            </select>
+            <select id="orphan-channels" class="px-2.5 py-1 rounded-lg text-xs border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)]">
+              <option value="mono">1 canal (Mono secuencial)</option>
+              <option value="stereo-alt">2 canales (Alternar L / R)</option>
+              <option value="stereo-half">2 canales (Mitad L / Mitad R)</option>
+            </select>
+          </div>
+        </div>
+        <details class="text-xs">
+          <summary class="cursor-pointer text-[var(--muted)] hover:text-[var(--fg)]">Ver / reordenar lista de tramos (<span id="orphan-count">0</span>)</summary>
+          <div id="orphan-list" class="mt-2 max-h-56 overflow-y-auto divide-y divide-[var(--border)] border border-[var(--border)] rounded-lg"></div>
+        </details>
+      </div>
+
+      <!-- Reconstructed Tracks / Channels -->
+      <div id="tracks-container" class="space-y-2.5"></div>
+    </section>
+
+    <!-- Toast -->
+    <div id="toast" class="fixed bottom-4 right-4 z-50 hidden px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--card)] border border-[var(--primary)] shadow-lg"></div>
+  </div>
+
+  <script>
+    (function () {
+      const THEME_KEY = 'audacity_rec_theme';
+      let loadedAuMap = new Map(); // lowercase basename -> { file, parsed }
+      let loadedAupFiles = [];     // { file, text }
+      let reconstructedTracks = []; // { id, name, channelLabel, sampleRate, channels: Float32Array[], blockCount, missingCount, durationSec, blobUrl }
+      let orphanBlocks = [];       // ordered array of parsed .au blocks
+
+      // --- Theme ---
+      const themeIcon = document.getElementById('theme-icon');
+      function syncTheme() {
+        const isLight = document.documentElement.classList.contains('light');
+        themeIcon.textContent = isLight ? '🌙' : '☀️';
+      }
+      syncTheme();
+      document.getElementById('btn-theme').addEventListener('click', () => {
+        const isLight = document.documentElement.classList.contains('light');
+        document.documentElement.classList.remove(isLight ? 'light' : 'dark');
+        document.documentElement.classList.add(isLight ? 'dark' : 'light');
+        localStorage.setItem(THEME_KEY, isLight ? 'dark' : 'light');
+        syncTheme();
+      });
+
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        clearTimeout(el._t);
+        el._t = setTimeout(() => el.classList.add('hidden'), 2800);
+      }
+
+      // --- .au Binary Decoder ---
+      function decodeMuLaw(u) {
+        u = ~u & 0xff;
+        const sign = (u & 0x80) ? -1 : 1;
+        const exponent = (u >> 4) & 0x07;
+        const mantissa = u & 0x0f;
+        const sample = ((mantissa << 3) + 0x84) << exponent;
+        return sign * (sample - 0x84) / 32768;
+      }
+
+      async function parseAuFile(file) {
+        const buf = await file.arrayBuffer();
+        if (buf.byteLength < 24) throw new Error(`${file.name}: archivo demasiado corto`);
+        const view = new DataView(buf);
+        const magic = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
+
+        let le;
+        if (magic === '.snd') le = false;
+        else if (magic === 'dns.') le = true; // Audacity little-endian .au
+        else throw new Error(`${file.name}: cabecera inválida (${magic})`);
+
+        const dataOffset = view.getUint32(4, le);
+        const rawDataSize = view.getUint32(8, le);
+        const encoding = view.getUint32(12, le);
+        const sampleRate = view.getUint32(16, le) || 44100;
+        const channels = view.getUint32(20, le) || 1;
+
+        const availBytes = Math.max(0, buf.byteLength - dataOffset);
+        const dataBytes = (rawDataSize === 0xffffffff || rawDataSize === 0) ? availBytes : Math.min(rawDataSize, availBytes);
+
+        let bytesPerSample = 4;
+        if (encoding === 1 || encoding === 2) bytesPerSample = 1;
+        else if (encoding === 3) bytesPerSample = 2;
+        else if (encoding === 4) bytesPerSample = 3;
+        else if (encoding === 5 || encoding === 6) bytesPerSample = 4;
+        else if (encoding === 7) bytesPerSample = 8;
+        else throw new Error(`${file.name}: codificación .au no soportada (${encoding})`);
+
+        const totalFrames = Math.floor(dataBytes / (bytesPerSample * channels));
+        const channelBuffers = Array.from({ length: channels }, () => new Float32Array(totalFrames));
+
+        let pos = dataOffset;
+        for (let i = 0; i < totalFrames; i++) {
+          for (let c = 0; c < channels; c++) {
+            let s = 0;
+            if (encoding === 6) {
+              s = view.getFloat32(pos, le);
+            } else if (encoding === 7) {
+              s = view.getFloat64(pos, le);
+            } else if (encoding === 3) {
+              s = view.getInt16(pos, le) / 32768;
+            } else if (encoding === 4) {
+              let v;
+              if (le) {
+                v = view.getUint8(pos) | (view.getUint8(pos + 1) << 8) | (view.getInt8(pos + 2) << 16);
+              } else {
+                v = (view.getInt8(pos) << 16) | (view.getUint8(pos + 1) << 8) | view.getUint8(pos + 2);
+              }
+              s = v / 8388608;
+            } else if (encoding === 5) {
+              s = view.getInt32(pos, le) / 2147483648;
+            } else if (encoding === 2) {
+              s = view.getInt8(pos) / 128;
+            } else if (encoding === 1) {
+              s = decodeMuLaw(view.getUint8(pos));
+            }
+            if (!Number.isFinite(s)) s = 0;
+            channelBuffers[c][i] = s;
+            pos += bytesPerSample;
+          }
+        }
+
+        return {
+          name: file.name,
+          lastModified: file.lastModified || 0,
+          sampleRate,
+          channels,
+          encoding,
+          frames: totalFrames,
+          samples: channelBuffers[0], // Audacity blockfiles are 1ch; keep all just in case
+          allChannels: channelBuffers
+        };
+      }
+
+      // --- WAV Encoder ---
+      function encodeWav(channels, sampleRate, format) {
+        const numCh = channels.length;
+        const numFrames = channels[0].length;
+        const isFloat = format === '32f';
+        const bytesPerSample = isFloat ? 4 : 2;
+        const dataSize = numFrames * numCh * bytesPerSample;
+        const buffer = new ArrayBuffer(44 + dataSize);
+        const view = new DataView(buffer);
+
+        function writeStr(offset, str) {
+          for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+        }
+
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + dataSize, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, isFloat ? 3 : 1, true); // 3 = IEEE float, 1 = PCM
+        view.setUint16(22, numCh, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * numCh * bytesPerSample, true);
+        view.setUint16(32, numCh * bytesPerSample, true);
+        view.setUint16(34, bytesPerSample * 8, true);
+        writeStr(36, 'data');
+        view.setUint32(40, dataSize, true);
+
+        let offset = 44;
+        for (let i = 0; i < numFrames; i++) {
+          for (let c = 0; c < numCh; c++) {
+            const val = channels[c][i] || 0;
+            if (isFloat) {
+              view.setFloat32(offset, val, true);
+              offset += 4;
+            } else {
+              const clamped = Math.max(-1, Math.min(1, val));
+              view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+              offset += 2;
+            }
+          }
+        }
+        return new Uint8Array(buffer);
+      }
+
+      // --- Minimal STORE ZIP Builder (zero dependencies) ---
+      const crcTable = (() => {
+        const t = new Uint32Array(256);
+        for (let n = 0; n < 256; n++) {
+          let c = n;
+          for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+          t[n] = c >>> 0;
+        }
+        return t;
+      })();
+
+      function crc32(bytes) {
+        let c = 0xffffffff;
+        for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+        return (c ^ 0xffffffff) >>> 0;
+      }
+
+      function buildZip(entries) {
+        const enc = new TextEncoder();
+        const locals = [];
+        const centrals = [];
+        let offset = 0;
+
+        for (const { filename, data } of entries) {
+          const nameBytes = enc.encode(filename);
+          const crc = crc32(data);
+          const local = new Uint8Array(30 + nameBytes.length);
+          const lv = new DataView(local.buffer);
+          lv.setUint32(0, 0x04034b50, true);
+          lv.setUint16(4, 20, true);
+          lv.setUint16(8, 0, true); // STORE
+          lv.setUint32(14, crc, true);
+          lv.setUint32(18, data.length, true);
+          lv.setUint32(22, data.length, true);
+          lv.setUint16(26, nameBytes.length, true);
+          local.set(nameBytes, 30);
+
+          const central = new Uint8Array(46 + nameBytes.length);
+          const cv = new DataView(central.buffer);
+          cv.setUint32(0, 0x02014b50, true);
+          cv.setUint16(4, 20, true);
+          cv.setUint16(6, 20, true);
+          cv.setUint16(10, 0, true); // STORE
+          cv.setUint32(16, crc, true);
+          cv.setUint32(20, data.length, true);
+          cv.setUint32(24, data.length, true);
+          cv.setUint16(28, nameBytes.length, true);
+          cv.setUint32(42, offset, true);
+          central.set(nameBytes, 46);
+
+          locals.push(local, data);
+          centrals.push(central);
+          offset += local.length + data.length;
+        }
+
+        const centralSize = centrals.reduce((s, a) => s + a.length, 0);
+        const end = new Uint8Array(22);
+        const ev = new DataView(end.buffer);
+        ev.setUint32(0, 0x06054b50, true);
+        ev.setUint16(8, entries.length, true);
+        ev.setUint16(10, entries.length, true);
+        ev.setUint32(12, centralSize, true);
+        ev.setUint32(16, offset, true);
+
+        return new Blob([...locals, ...centrals, end], { type: 'application/zip' });
+      }
+
+      // --- File Ingestion (Files + Recursive Drop) ---
+      async function collectDroppedFiles(dataTransfer) {
+        const files = [];
+        const items = Array.from(dataTransfer.items || []);
+        const entries = items.map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+
+        if (entries.length === 0) {
+          return Array.from(dataTransfer.files || []);
+        }
+
+        async function walk(entry) {
+          if (entry.isFile) {
+            await new Promise(res => entry.file(f => { files.push(f); res(); }, () => res()));
+          } else if (entry.isDirectory) {
+            const reader = entry.createReader();
+            let batch;
+            do {
+              batch = await new Promise(res => reader.readEntries(res, () => res([])));
+              for (const child of batch) await walk(child);
+            } while (batch.length > 0);
+          }
+        }
+
+        for (const e of entries) await walk(e);
+        return files;
+      }
+
+      async function handleFiles(fileList) {
+        const files = Array.from(fileList || []);
+        if (files.length === 0) return;
+
+        showToast(`Procesando ${files.length} archivo(s)...`);
+        let auAdded = 0;
+        let aupAdded = 0;
+
+        for (const file of files) {
+          const lower = file.name.toLowerCase();
+          if (lower.endsWith('.aup')) {
+            const text = await file.text();
+            loadedAupFiles.push({ file, text });
+            aupAdded++;
+          } else if (lower.endsWith('.au')) {
+            try {
+              const parsed = await parseAuFile(file);
+              loadedAuMap.set(lower, { file, parsed });
+              auAdded++;
+            } catch (err) {
+              console.warn(err);
+            }
+          }
+        }
+
+        if (auAdded === 0 && aupAdded === 0) {
+          showToast('No se encontraron archivos .aup ni .au válidos');
+          return;
+        }
+
+        rebuildProject();
+      }
+
+      // --- .aup Reconstruction ---
+      function rebuildFromAup(aupEntry) {
+        const doc = new DOMParser().parseFromString(aupEntry.text, 'application/xml');
+        const projectEl = doc.querySelector('project');
+        if (!projectEl) throw new Error('Archivo .aup inválido');
+
+        const projRate = parseFloat(projectEl.getAttribute('rate')) || 44100;
+        const wavetracks = Array.from(projectEl.querySelectorAll('wavetrack'));
+        const tracks = [];
+        let totalMissing = 0;
+        let totalMatched = 0;
+
+        wavetracks.forEach((wt, idx) => {
+          const name = wt.getAttribute('name') || `Pista ${idx + 1}`;
+          const chAttr = wt.getAttribute('channel');
+          const rate = parseFloat(wt.getAttribute('rate')) || projRate;
+          const linked = wt.getAttribute('linked') === '1';
+
+          let channelLabel = 'Mono';
+          if (chAttr === '0') channelLabel = 'Canal Izquierdo (L)';
+          else if (chAttr === '1') channelLabel = 'Canal Derecho (R)';
+
+          const clips = Array.from(wt.querySelectorAll('waveclip'));
+          let maxEndSample = 0;
+          const placements = [];
+          let blockCount = 0;
+          let missingCount = 0;
+
+          for (const clip of clips) {
+            const offsetSec = parseFloat(clip.getAttribute('offset')) || 0;
+            const clipStart = Math.max(0, Math.round(offsetSec * rate));
+            const blocks = Array.from(clip.querySelectorAll('waveblock'));
+
+            for (const blk of blocks) {
+              const blkStart = parseInt(blk.getAttribute('start'), 10) || 0;
+              const simple = blk.querySelector('simpleblockfile');
+              const silent = blk.querySelector('silentblockfile');
+
+              if (simple) {
+                blockCount++;
+                const fname = (simple.getAttribute('filename') || '').toLowerCase();
+                const len = parseInt(simple.getAttribute('len'), 10) || 0;
+                const absStart = clipStart + blkStart;
+                const auObj = loadedAuMap.get(fname);
+
+                if (auObj) {
+                  totalMatched++;
+                  const samples = auObj.parsed.samples;
+                  const copyLen = len > 0 ? Math.min(len, samples.length) : samples.length;
+                  placements.push({ start: absStart, samples, len: copyLen });
+                  maxEndSample = Math.max(maxEndSample, absStart + copyLen);
+                } else {
+                  missingCount++;
+                  totalMissing++;
+                  maxEndSample = Math.max(maxEndSample, absStart + len);
+                }
+              } else if (silent) {
+                const len = parseInt(silent.getAttribute('len'), 10) || 0;
+                maxEndSample = Math.max(maxEndSample, clipStart + blkStart + len);
+              }
+            }
+          }
+
+          const out = new Float32Array(maxEndSample);
+          for (const p of placements) {
+            out.set(p.samples.subarray(0, p.len), p.start);
+          }
+
+          tracks.push({
+            id: `ch-${idx}`,
+            name,
+            channelLabel,
+            linked,
+            chAttr,
+            sampleRate: rate,
+            channels: [out],
+            blockCount,
+            missingCount,
+            durationSec: maxEndSample / rate
+          });
+        });
+
+        // Also build stereo mixdown entries for linked L+R pairs (optional convenience)
+        const finalTracks = [];
+        for (let i = 0; i < tracks.length; i++) {
+          const cur = tracks[i];
+          finalTracks.push(cur);
+          if (cur.linked && i + 1 < tracks.length && tracks[i + 1].chAttr === '1') {
+            const right = tracks[i + 1];
+            const maxLen = Math.max(cur.channels[0].length, right.channels[0].length);
+            const lBuf = new Float32Array(maxLen);
+            const rBuf = new Float32Array(maxLen);
+            lBuf.set(cur.channels[0]);
+            rBuf.set(right.channels[0]);
+            finalTracks.push({
+              id: `stereo-${i}`,
+              name: `${cur.name} (Estéreo L+R)`,
+              channelLabel: 'Estéreo combinado',
+              sampleRate: cur.sampleRate,
+              channels: [lBuf, rBuf],
+              blockCount: cur.blockCount + right.blockCount,
+              missingCount: cur.missingCount + right.missingCount,
+              durationSec: maxLen / cur.sampleRate
+            });
+          }
+        }
+
+        document.getElementById('orphan-controls').classList.add('hidden');
+        document.getElementById('project-summary').innerHTML = `
+          <div class="font-semibold">Proyecto: ${escapeHtml(aupEntry.file.name)}</div>
+          <div class="text-[var(--muted)]">${wavetracks.length} canal(es) · ${totalMatched} tramos .au cargados${totalMissing ? ` · <span class="text-rose-400 font-semibold">${totalMissing} faltantes</span>` : ''}</div>
+        `;
+        return finalTracks;
+      }
+
+      // --- Orphan .au Reconstruction ---
+      function sortOrphanBlocks(mode) {
+        const blocks = Array.from(loadedAuMap.values()).map(v => v.parsed);
+        if (mode === 'mtime') {
+          blocks.sort((a, b) => (a.lastModified - b.lastModified) || a.name.localeCompare(b.name));
+        } else if (mode === 'name') {
+          blocks.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+        } else if (mode === 'continuity') {
+          if (blocks.length > 1) {
+            blocks.sort((a, b) => (a.lastModified - b.lastModified) || a.name.localeCompare(b.name));
+            const remaining = blocks.slice(1);
+            const ordered = [blocks[0]];
+            while (remaining.length > 0) {
+              const prev = ordered[ordered.length - 1].samples;
+              const prevEnd = prev[prev.length - 1] || 0;
+              let bestIdx = 0;
+              let bestDiff = Infinity;
+              for (let i = 0; i < remaining.length; i++) {
+                const startVal = remaining[i].samples[0] || 0;
+                const diff = Math.abs(startVal - prevEnd);
+                if (diff < bestDiff) {
+                  bestDiff = diff;
+                  bestIdx = i;
+                }
+              }
+              ordered.push(remaining.splice(bestIdx, 1)[0]);
+            }
+            return ordered;
+          }
+        }
+        return blocks;
+      }
+
+      function buildTracksFromOrphans() {
+        const chMode = document.getElementById('orphan-channels').value;
+        const rate = orphanBlocks[0]?.sampleRate || 44100;
+
+        function concatBlocks(list) {
+          const total = list.reduce((s, b) => s + b.samples.length, 0);
+          const out = new Float32Array(total);
+          let off = 0;
+          for (const b of list) {
+            out.set(b.samples, off);
+            off += b.samples.length;
+          }
+          return out;
+        }
+
+        document.getElementById('orphan-controls').classList.remove('hidden');
+        document.getElementById('orphan-count').textContent = orphanBlocks.length;
+        renderOrphanList();
+
+        document.getElementById('project-summary').innerHTML = `
+          <div class="font-semibold">Tramos .au sueltos (sin .aup)</div>
+          <div class="text-[var(--muted)]">${orphanBlocks.length} tramo(s) · ${rate} Hz</div>
+        `;
+
+        if (chMode === 'mono') {
+          const buf = concatBlocks(orphanBlocks);
+          return [{
+            id: 'orphan-mono',
+            name: 'Señal reconstruida',
+            channelLabel: 'Mono',
+            sampleRate: rate,
+            channels: [buf],
+            blockCount: orphanBlocks.length,
+            missingCount: 0,
+            durationSec: buf.length / rate
+          }];
+        }
+
+        let leftList = [], rightList = [];
+        if (chMode === 'stereo-alt') {
+          orphanBlocks.forEach((b, i) => (i % 2 === 0 ? leftList : rightList).push(b));
+        } else {
+          const mid = Math.ceil(orphanBlocks.length / 2);
+          leftList = orphanBlocks.slice(0, mid);
+          rightList = orphanBlocks.slice(mid);
+        }
+
+        const lBuf = concatBlocks(leftList);
+        const rBuf = concatBlocks(rightList);
+        return [
+          {
+            id: 'orphan-l',
+            name: 'Canal Izquierdo (L)',
+            channelLabel: 'L',
+            sampleRate: rate,
+            channels: [lBuf],
+            blockCount: leftList.length,
+            missingCount: 0,
+            durationSec: lBuf.length / rate
+          },
+          {
+            id: 'orphan-r',
+            name: 'Canal Derecho (R)',
+            channelLabel: 'R',
+            sampleRate: rate,
+            channels: [rBuf],
+            blockCount: rightList.length,
+            missingCount: 0,
+            durationSec: rBuf.length / rate
+          }
+        ];
+      }
+
+      function renderOrphanList() {
+        const listEl = document.getElementById('orphan-list');
+        listEl.innerHTML = orphanBlocks.map((b, idx) => `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs">
+            <div class="min-w-0 truncate font-mono">
+              <span class="text-[var(--muted)]">${idx + 1}.</span> ${escapeHtml(b.name)}
+              <span class="text-[var(--muted)]">(${(b.frames / b.sampleRate).toFixed(2)}s)</span>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button data-move="up" data-idx="${idx}" type="button" class="px-1.5 py-0.5 rounded border border-[var(--border)] hover:border-[var(--primary)]">↑</button>
+              <button data-move="down" data-idx="${idx}" type="button" class="px-1.5 py-0.5 rounded border border-[var(--border)] hover:border-[var(--primary)]">↓</button>
+            </div>
+          </div>
+        `).join('');
+
+        listEl.querySelectorAll('button[data-move]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = parseInt(btn.getAttribute('data-idx'), 10);
+            const dir = btn.getAttribute('data-move');
+            const target = dir === 'up' ? idx - 1 : idx + 1;
+            if (target < 0 || target >= orphanBlocks.length) return;
+            [orphanBlocks[idx], orphanBlocks[target]] = [orphanBlocks[target], orphanBlocks[idx]];
+            reconstructedTracks = buildTracksFromOrphans();
+            renderTracks();
+          });
+        });
+      }
+
+      function rebuildProject() {
+        // Revoke old URLs
+        reconstructedTracks.forEach(t => t.blobUrl && URL.revokeObjectURL(t.blobUrl));
+
+        if (loadedAupFiles.length > 0) {
+          reconstructedTracks = rebuildFromAup(loadedAupFiles[0]);
+        } else {
+          orphanBlocks = sortOrphanBlocks(document.getElementById('orphan-sort').value);
+          reconstructedTracks = buildTracksFromOrphans();
+        }
+
+        document.getElementById('workspace').classList.remove('hidden');
+        document.getElementById('btn-reset').classList.remove('hidden');
+        renderTracks();
+      }
+
+      function formatDuration(sec) {
+        if (!Number.isFinite(sec) || sec <= 0) return '0:00.0';
+        const m = Math.floor(sec / 60);
+        const s = (sec % 60).toFixed(1).padStart(4, '0');
+        return `${m}:${s}`;
+      }
+
+      function escapeHtml(s) {
+        return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      function drawWaveform(canvas, samples) {
+        const ctx = canvas.getContext('2d');
+        const w = canvas.width;
+        const h = canvas.height;
+        ctx.clearRect(0, 0, w, h);
+        if (!samples || samples.length === 0) return;
+
+        ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim() || '#38bdf8';
+        const step = Math.max(1, Math.floor(samples.length / w));
+        const mid = h / 2;
+
+        for (let x = 0; x < w; x++) {
+          let min = 1, max = -1;
+          const start = x * step;
+          const end = Math.min(samples.length, start + step);
+          for (let i = start; i < end; i++) {
+            const v = samples[i];
+            if (v < min) min = v;
+            if (v > max) max = v;
+          }
+          const y1 = mid + min * mid * 0.9;
+          const y2 = mid + max * mid * 0.9;
+          ctx.fillRect(x, y1, 1, Math.max(1, y2 - y1));
+        }
+      }
+
+      function renderTracks() {
+        const container = document.getElementById('tracks-container');
+        const fmt = document.getElementById('wav-format').value;
+
+        if (reconstructedTracks.length === 0) {
+          container.innerHTML = `<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-6 text-center text-xs text-[var(--muted)]">No se encontraron pistas de audio.</div>`;
+          return;
+        }
+
+        container.innerHTML = reconstructedTracks.map((t, idx) => {
+          const wavBytes = encodeWav(t.channels, t.sampleRate, fmt);
+          const blob = new Blob([wavBytes], { type: 'audio/wav' });
+          t.blobUrl = URL.createObjectURL(blob);
+          const safeName = `${t.name.replace(/[^\w\-]+/g, '_')}_${t.channelLabel.replace(/[^\w\-]+/g, '_')}.wav`;
+
+          return `
+            <article class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 sm:p-4 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <span class="font-bold text-sm truncate">${escapeHtml(t.name)}</span>
+                  <span class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[var(--bg)] border border-[var(--border)]">${escapeHtml(t.channelLabel)}</span>
+                  <span class="text-xs font-mono text-[var(--muted)]">${formatDuration(t.durationSec)} · ${t.sampleRate} Hz · ${t.blockCount} tramos</span>
+                  ${t.missingCount ? `<span class="text-xs text-rose-400 font-semibold">(${t.missingCount} faltantes)</span>` : ''}
+                </div>
+                <a href="${t.blobUrl}" download="${escapeHtml(safeName)}"
+                   class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-fg)] hover:opacity-90 transition shrink-0">
+                  ⬇ WAV
+                </a>
+              </div>
+              <canvas id="wave-${idx}" width="720" height="56" class="w-full h-14 rounded-lg bg-[var(--bg)] border border-[var(--border)]"></canvas>
+              <audio controls src="${t.blobUrl}" class="w-full h-9"></audio>
+            </article>
+          `;
+        }).join('');
+
+        reconstructedTracks.forEach((t, idx) => {
+          const canvas = document.getElementById(`wave-${idx}`);
+          if (canvas) drawWaveform(canvas, t.channels[0]);
+        });
+      }
+
+      // --- Event Listeners ---
+      const dz = document.getElementById('dropzone');
+      ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => {
+        e.preventDefault();
+        dz.classList.add('drop-active');
+      }));
+      ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => {
+        e.preventDefault();
+        dz.classList.remove('drop-active');
+      }));
+      dz.addEventListener('drop', async (e) => {
+        const files = await collectDroppedFiles(e.dataTransfer);
+        handleFiles(files);
+      });
+
+      document.getElementById('input-folder').addEventListener('change', e => handleFiles(e.target.files));
+      document.getElementById('input-files').addEventListener('change', e => handleFiles(e.target.files));
+
+      document.getElementById('wav-format').addEventListener('change', () => {
+        reconstructedTracks.forEach(t => t.blobUrl && URL.revokeObjectURL(t.blobUrl));
+        renderTracks();
+      });
+
+      document.getElementById('orphan-sort').addEventListener('change', () => {
+        orphanBlocks = sortOrphanBlocks(document.getElementById('orphan-sort').value);
+        reconstructedTracks = buildTracksFromOrphans();
+        renderTracks();
+      });
+
+      document.getElementById('orphan-channels').addEventListener('change', () => {
+        reconstructedTracks = buildTracksFromOrphans();
+        renderTracks();
+      });
+
+      document.getElementById('btn-download-zip').addEventListener('click', () => {
+        if (reconstructedTracks.length === 0) return;
+        const fmt = document.getElementById('wav-format').value;
+        const entries = reconstructedTracks.map((t, i) => ({
+          filename: `${String(i + 1).padStart(2, '0')}_${t.name.replace(/[^\w\-]+/g, '_')}_${t.channelLabel.replace(/[^\w\-]+/g, '_')}.wav`,
+          data: encodeWav(t.channels, t.sampleRate, fmt)
+        }));
+        const zipBlob = buildZip(entries);
+        const url = URL.createObjectURL(zipBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'audacity_reconstruido.zip';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 3000);
+        showToast('ZIP generado');
+      });
+
+      document.getElementById('btn-reset').addEventListener('click', () => {
+        reconstructedTracks.forEach(t => t.blobUrl && URL.revokeObjectURL(t.blobUrl));
+        loadedAuMap.clear();
+        loadedAupFiles = [];
+        reconstructedTracks = [];
+        orphanBlocks = [];
+        document.getElementById('workspace').classList.add('hidden');
+        document.getElementById('btn-reset').classList.add('hidden');
+        document.getElementById('input-folder').value = '';
+        document.getElementById('input-files').value = '';
+      });
+    })();
+  </script>
+</body>
+</html>
