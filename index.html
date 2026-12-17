@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Reconstructor Audacity (.aup / .au)</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script>
     tailwind.config = { darkMode: 'class' };
     (function () {
@@ -76,6 +77,9 @@
           <span>📄 Seleccionar archivos (.aup / .au)</span>
           <input id="input-files" type="file" accept=".aup,.au,.xml" multiple class="hidden" />
         </label>
+        <button id="btn-open-drive" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--primary)] transition">
+          <span>☁️ Cargar desde Drive</span>
+        </button>
       </div>
     </section>
 
@@ -120,6 +124,67 @@
       <!-- Reconstructed Tracks / Channels -->
       <div id="tracks-container" class="space-y-2.5"></div>
     </section>
+
+    <!-- Google Drive Modal -->
+    <div id="drive-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-t-2xl sm:rounded-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+        <div class="flex items-center justify-between gap-2 p-4 border-b border-[var(--border)]">
+          <h2 class="text-sm font-bold">☁️ Cargar desde Google Drive</h2>
+          <button id="drive-close" type="button" class="px-2 py-1 rounded-lg text-xs border border-[var(--border)] hover:border-[var(--primary)]">✕</button>
+        </div>
+
+        <div class="p-4 overflow-y-auto space-y-3 text-xs">
+          <div class="space-y-1">
+            <label for="drive-url-input" class="block font-semibold">Enlace o ID de carpeta / archivo (<code class="font-mono">.aup</code> / <code class="font-mono">.au</code>)</label>
+            <div class="flex gap-2">
+              <input id="drive-url-input" type="text" placeholder="https://drive.google.com/drive/folders/..." class="flex-1 min-w-0 px-3 py-2 text-base sm:text-xs rounded-lg bg-[var(--bg)] border border-[var(--border)] focus:outline-none focus:border-[var(--primary)]" />
+              <button id="btn-drive-load" type="button" class="px-3 py-2 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-fg)] hover:opacity-90 shrink-0">
+                Cargar
+              </button>
+            </div>
+          </div>
+
+          <div class="p-3 rounded-xl bg-[var(--bg)] border border-[var(--border)] space-y-2.5">
+            <div class="font-semibold">Autenticación (elegí una opción)</div>
+
+            <div class="space-y-1">
+              <label for="drive-client-id" class="block text-[var(--muted)]">OAuth Client ID (para archivos privados o explorar tu Drive)</label>
+              <div class="flex gap-2">
+                <input id="drive-client-id" type="text" placeholder="123456-xxx.apps.googleusercontent.com" class="flex-1 min-w-0 px-2.5 py-1.5 text-base sm:text-xs rounded-lg bg-[var(--card)] border border-[var(--border)] focus:outline-none focus:border-[var(--primary)]" />
+                <button id="btn-drive-oauth" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-[var(--primary)] text-[var(--primary)] hover:bg-[var(--primary)]/10 shrink-0">
+                  Conectar Google
+                </button>
+              </div>
+              <div id="drive-oauth-status" class="text-[11px] text-[var(--muted)]"></div>
+            </div>
+
+            <div class="space-y-1 pt-1 border-t border-[var(--border)]">
+              <label for="drive-api-key" class="block text-[var(--muted)]">O API Key (para carpetas/archivos públicos con enlace)</label>
+              <input id="drive-api-key" type="password" placeholder="AIza..." class="w-full px-2.5 py-1.5 text-base sm:text-xs rounded-lg bg-[var(--card)] border border-[var(--border)] focus:outline-none focus:border-[var(--primary)]" />
+            </div>
+          </div>
+
+          <div id="drive-browser" class="hidden space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold">Carpetas y archivos en tu Drive</span>
+              <button id="btn-drive-root" type="button" class="text-[var(--primary)] hover:underline">Raíz</button>
+            </div>
+            <div id="drive-browser-list" class="max-h-48 overflow-y-auto divide-y divide-[var(--border)] border border-[var(--border)] rounded-lg bg-[var(--bg)]"></div>
+          </div>
+
+          <div id="drive-progress" class="hidden p-2.5 rounded-lg border border-[var(--primary)]/40 bg-[var(--primary)]/10 text-xs font-mono"></div>
+
+          <details class="text-[11px] text-[var(--muted)]">
+            <summary class="cursor-pointer hover:text-[var(--fg)]">¿Cómo habilitar acceso a Drive en Google Cloud?</summary>
+            <ol class="list-decimal pl-4 mt-1.5 space-y-1">
+              <li>En Google Cloud Console, activá <strong>Google Drive API</strong>.</li>
+              <li>Para enlaces públicos: creá una <strong>API Key</strong>. Para tu Drive privado: creá un <strong>OAuth Client ID (Web)</strong> y agregá <code class="font-mono">https://zzaappaattaa223.github.io</code> en <em>Orígenes autorizados de JavaScript</em>.</li>
+              <li>Las credenciales se guardan solo en el <code class="font-mono">localStorage</code> de tu navegador.</li>
+            </ol>
+          </details>
+        </div>
+      </div>
+    </div>
 
     <!-- Toast -->
     <div id="toast" class="fixed bottom-4 right-4 z-50 hidden px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--card)] border border-[var(--primary)] shadow-lg"></div>
@@ -816,6 +881,261 @@
         document.getElementById('btn-reset').classList.add('hidden');
         document.getElementById('input-folder').value = '';
         document.getElementById('input-files').value = '';
+      });
+
+      // --- Google Drive Integration ---
+      const DRIVE_CLIENT_KEY = 'audacity_rec_drive_client_id';
+      const DRIVE_APIKEY_KEY = 'audacity_rec_drive_api_key';
+      let driveAccessToken = '';
+      let tokenClient = null;
+
+      const driveModal = document.getElementById('drive-modal');
+      const driveClientInput = document.getElementById('drive-client-id');
+      const driveApiKeyInput = document.getElementById('drive-api-key');
+      const driveProgress = document.getElementById('drive-progress');
+      const driveOauthStatus = document.getElementById('drive-oauth-status');
+
+      driveClientInput.value = localStorage.getItem(DRIVE_CLIENT_KEY) || '';
+      driveApiKeyInput.value = localStorage.getItem(DRIVE_APIKEY_KEY) || '';
+
+      driveClientInput.addEventListener('change', () => {
+        localStorage.setItem(DRIVE_CLIENT_KEY, driveClientInput.value.trim());
+      });
+      driveApiKeyInput.addEventListener('change', () => {
+        localStorage.setItem(DRIVE_APIKEY_KEY, driveApiKeyInput.value.trim());
+      });
+
+      function openDriveModal() {
+        driveModal.classList.remove('hidden');
+        driveModal.classList.add('flex');
+      }
+      function closeDriveModal() {
+        driveModal.classList.add('hidden');
+        driveModal.classList.remove('flex');
+      }
+
+      document.getElementById('btn-open-drive').addEventListener('click', openDriveModal);
+      document.getElementById('drive-close').addEventListener('click', closeDriveModal);
+      driveModal.addEventListener('click', (e) => {
+        if (e.target.id === 'drive-modal') closeDriveModal();
+      });
+
+      function extractDriveId(input) {
+        const s = (input || '').trim();
+        if (!s) return '';
+        const folderMatch = s.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+        if (folderMatch) return folderMatch[1];
+        const fileMatch = s.match(/\/d\/([a-zA-Z0-9_-]+)/);
+        if (fileMatch) return fileMatch[1];
+        const idParam = s.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+        if (idParam) return idParam[1];
+        return s;
+      }
+
+      function setDriveProgress(msg) {
+        if (!msg) {
+          driveProgress.classList.add('hidden');
+          driveProgress.textContent = '';
+        } else {
+          driveProgress.classList.remove('hidden');
+          driveProgress.textContent = msg;
+        }
+      }
+
+      async function driveFetch(url, asBlob = false) {
+        const apiKey = driveApiKeyInput.value.trim();
+        const headers = {};
+        let finalUrl = url;
+        if (driveAccessToken) {
+          headers['Authorization'] = `Bearer ${driveAccessToken}`;
+        } else if (apiKey) {
+          finalUrl += (finalUrl.includes('?') ? '&' : '?') + `key=${encodeURIComponent(apiKey)}`;
+        } else {
+          throw new Error('Conectá Google (OAuth) o ingresá una API Key de Google Cloud.');
+        }
+        const resp = await fetch(finalUrl, { headers });
+        if (!resp.ok) {
+          let errMsg = `HTTP ${resp.status}`;
+          try {
+            const j = await resp.json();
+            if (j.error?.message) errMsg = j.error.message;
+          } catch (_) {}
+          throw new Error(errMsg);
+        }
+        return asBlob ? resp.blob() : resp.json();
+      }
+
+      async function listDriveFolder(folderId) {
+        const items = [];
+        let pageToken = '';
+        do {
+          const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
+          const fields = encodeURIComponent('nextPageToken,files(id,name,mimeType,modifiedTime,size)');
+          const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=${fields}&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true${pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''}`;
+          const data = await driveFetch(url);
+          if (Array.isArray(data.files)) items.push(...data.files);
+          pageToken = data.nextPageToken || '';
+        } while (pageToken);
+        return items;
+      }
+
+      async function collectDriveAudioFiles(rootId) {
+        const meta = await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(rootId)}?fields=id,name,mimeType,modifiedTime&supportsAllDrives=true`);
+        if (meta.mimeType !== 'application/vnd.google-apps.folder') {
+          return [meta];
+        }
+
+        const collected = [];
+        const queue = [meta.id];
+        let scannedFolders = 0;
+
+        while (queue.length > 0) {
+          const curId = queue.shift();
+          scannedFolders++;
+          setDriveProgress(`Explorando carpetas en Drive (${scannedFolders})...`);
+          const children = await listDriveFolder(curId);
+          for (const f of children) {
+            if (f.mimeType === 'application/vnd.google-apps.folder') {
+              queue.push(f.id);
+            } else {
+              const low = (f.name || '').toLowerCase();
+              if (low.endsWith('.aup') || low.endsWith('.au')) {
+                collected.push(f);
+              }
+            }
+          }
+        }
+        return collected;
+      }
+
+      async function loadFromDriveId(targetId) {
+        if (!targetId) {
+          showToast('Pegá un enlace o ID de Drive');
+          return;
+        }
+        try {
+          setDriveProgress('Consultando metadatos en Drive...');
+          const targets = await collectDriveAudioFiles(targetId);
+          if (targets.length === 0) {
+            setDriveProgress('');
+            showToast('No se encontraron archivos .aup ni .au en esa ubicación');
+            return;
+          }
+
+          const downloadedFiles = [];
+          let done = 0;
+          const concurrency = 6;
+
+          async function worker(queue) {
+            while (queue.length > 0) {
+              const item = queue.shift();
+              const blob = await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.id)}?alt=media&supportsAllDrives=true`, true);
+              const mtime = item.modifiedTime ? new Date(item.modifiedTime).getTime() : Date.now();
+              downloadedFiles.push(new File([blob], item.name, { lastModified: mtime }));
+              done++;
+              setDriveProgress(`Descargando desde Drive: ${done} / ${targets.length} archivo(s)...`);
+            }
+          }
+
+          const queue = targets.slice();
+          await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, () => worker(queue)));
+
+          setDriveProgress('');
+          closeDriveModal();
+          await handleFiles(downloadedFiles);
+        } catch (err) {
+          setDriveProgress(`Error: ${err.message}`);
+        }
+      }
+
+      document.getElementById('btn-drive-load').addEventListener('click', () => {
+        const id = extractDriveId(document.getElementById('drive-url-input').value);
+        loadFromDriveId(id);
+      });
+
+      // --- Google OAuth + Drive Browser ---
+      async function renderDriveBrowser(folderId = 'root') {
+        const browserEl = document.getElementById('drive-browser');
+        const listEl = document.getElementById('drive-browser-list');
+        browserEl.classList.remove('hidden');
+        listEl.innerHTML = '<div class="p-3 text-center text-[var(--muted)]">Cargando...</div>';
+
+        try {
+          const items = await listDriveFolder(folderId);
+          const relevant = items
+            .filter(f => f.mimeType === 'application/vnd.google-apps.folder' || /\.(aup|au)$/i.test(f.name))
+            .sort((a, b) => {
+              const af = a.mimeType === 'application/vnd.google-apps.folder' ? 0 : 1;
+              const bf = b.mimeType === 'application/vnd.google-apps.folder' ? 0 : 1;
+              return af - bf || a.name.localeCompare(b.name);
+            });
+
+          if (relevant.length === 0) {
+            listEl.innerHTML = '<div class="p-3 text-center text-[var(--muted)]">Sin carpetas ni archivos .aup/.au aquí.</div>';
+            return;
+          }
+
+          listEl.innerHTML = relevant.map(f => {
+            const isDir = f.mimeType === 'application/vnd.google-apps.folder';
+            return `
+              <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-[var(--card)]">
+                <button data-browse="${escapeHtml(f.id)}" data-dir="${isDir}" type="button" class="flex-1 min-w-0 text-left truncate">
+                  ${isDir ? '📁' : '📄'} ${escapeHtml(f.name)}
+                </button>
+                <button data-pick="${escapeHtml(f.id)}" type="button" class="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--primary)]/15 text-[var(--primary)] hover:bg-[var(--primary)]/25 shrink-0">
+                  Cargar
+                </button>
+              </div>
+            `;
+          }).join('');
+
+          listEl.querySelectorAll('button[data-browse]').forEach(b => {
+            b.addEventListener('click', () => {
+              if (b.getAttribute('data-dir') === 'true') {
+                renderDriveBrowser(b.getAttribute('data-browse'));
+              } else {
+                loadFromDriveId(b.getAttribute('data-browse'));
+              }
+            });
+          });
+          listEl.querySelectorAll('button[data-pick]').forEach(b => {
+            b.addEventListener('click', () => loadFromDriveId(b.getAttribute('data-pick')));
+          });
+        } catch (err) {
+          listEl.innerHTML = `<div class="p-3 text-rose-400">Error: ${escapeHtml(err.message)}</div>`;
+        }
+      }
+
+      document.getElementById('btn-drive-root').addEventListener('click', () => renderDriveBrowser('root'));
+
+      document.getElementById('btn-drive-oauth').addEventListener('click', () => {
+        const clientId = driveClientInput.value.trim();
+        if (!clientId) {
+          showToast('Ingresá tu Google OAuth Client ID primero');
+          return;
+        }
+        localStorage.setItem(DRIVE_CLIENT_KEY, clientId);
+
+        if (!window.google?.accounts?.oauth2) {
+          showToast('Todavía está cargando Google Identity Services, reintentá en un segundo');
+          return;
+        }
+
+        tokenClient = google.accounts.oauth2.initTokenClient({
+          client_id: clientId,
+          scope: 'https://www.googleapis.com/auth/drive.readonly',
+          callback: (resp) => {
+            if (resp.error) {
+              driveOauthStatus.textContent = `Error OAuth: ${resp.error}`;
+              return;
+            }
+            driveAccessToken = resp.access_token;
+            driveOauthStatus.textContent = '✓ Conectado a Google Drive (solo lectura)';
+            driveOauthStatus.classList.add('text-emerald-400');
+            renderDriveBrowser('root');
+          }
+        });
+        tokenClient.requestAccessToken({ prompt: 'consent' });
       });
     })();
   </script>
